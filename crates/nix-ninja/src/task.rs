@@ -75,6 +75,10 @@ struct Task {
     // Outputs that the command may leave uncreated (see
     // `required_output_paths`).
     optional_outputs: Vec<PathBuf>,
+
+    // Whether the commands may be run from outside the store (see
+    // `is_host_command`).
+    allow_host_commands: bool,
 }
 
 impl Deref for Task {
@@ -99,6 +103,7 @@ pub struct RunnerConfig {
     pub build_dir: PathBuf,
     pub store_dir: StoreDir,
     pub is_output_derivation: bool,
+    pub allow_host_commands: bool,
 }
 
 /// Runner is an async runtime that spawns threads for each task.
@@ -567,6 +572,7 @@ impl Runner {
             inputs,
             outputs,
             optional_outputs,
+            allow_host_commands: self.config.allow_host_commands,
         })
     }
 }
@@ -798,8 +804,11 @@ fn build_task_derivation(
         // from the source tree) is a task input handled by
         // `new_opaque_file` — it reaches the sandbox as an input symlink,
         // so only store binaries become inputs and PATH entries here.
+        let mut uses_host_command = false;
         for command in commands {
-            if let Some(cmdline_path) = which_store_path_opt(&task.store_dir, &command)? {
+            let store_path = which_store_path_opt(&task.store_dir, &command)?;
+            uses_host_command |= is_host_command(&command, store_path.as_ref());
+            if let Some(cmdline_path) = store_path {
                 drv.inputs
                     .insert(SingleDerivedPath::Opaque(cmdline_path.clone()));
                 let bin = format!("{}/bin", task.store_dir.display(&cmdline_path));
@@ -807,6 +816,12 @@ fn build_task_derivation(
                     path.push(bin);
                 }
             }
+        }
+
+        // Host commands cannot be run inside a sandbox. When allowed, build
+        // the task without the sandbox.
+        if uses_host_command && task.allow_host_commands {
+            drv.env.insert(b"__noChroot"[..].into(), b"1"[..].into());
         }
         drv.env
             .insert(b"PATH"[..].into(), path.join(":").into_bytes().into());
@@ -1112,6 +1127,16 @@ fn is_build_system_bookkeeping(path: &Path) -> bool {
     )
 }
 
+/// Check whether the command is a host command.
+///
+/// A host command uses a binary that:
+///
+/// * Is not part of the Nix store.
+/// * Is not a relative path (e.g. `../gen.sh`).
+fn is_host_command(command: &str, store_path: Option<&StorePath>) -> bool {
+    store_path.is_none() && Path::new(command).is_absolute()
+}
+
 /// Returns the commands that a shell command line runs: the first word of
 /// every `&&`, `||`, `;` and `|` separated segment, without shell builtins.
 ///
@@ -1301,6 +1326,25 @@ mod tests {
                 "/nix/store/0c0dpqbqhn4wpp0a1cyl9iw7wl0m5c5x-nix-2.36.0-dev=",
             ]
         );
+    }
+
+    #[test]
+    fn is_host_command_only_for_absolute_paths_outside_store() {
+        let store_dir: StoreDir = "/nix/store".parse().unwrap();
+        let clang: StorePath = store_dir
+            .parse("/nix/store/0c0dpqbqhn4wpp0a1cyl9iw7wl0m5c5x-clang-wrapper-21.1.8")
+            .unwrap();
+
+        assert!(is_host_command(
+            "/var/run/com.apple.security.cryptexd/mnt/Metal.xctoolchain/usr/bin/metal",
+            None
+        ));
+        assert!(!is_host_command(
+            "/nix/store/0c0dpqbqhn4wpp0a1cyl9iw7wl0m5c5x-clang-wrapper-21.1.8/bin/clang++",
+            Some(&clang)
+        ));
+        assert!(!is_host_command("clang++", Some(&clang)));
+        assert!(!is_host_command("../gen.sh", None));
     }
 
     #[test]

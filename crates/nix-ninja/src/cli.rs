@@ -59,6 +59,12 @@ pub struct Cli {
     #[arg(long, env = "NIX_NINJA_SYSTEM")]
     pub system: Option<String>,
 
+    /// Allow build steps to run commands from absolute paths outside the
+    /// Nix store (e.g. a toolchain installed on the host). The derivations
+    /// of such build steps are built without the sandbox (`__noChroot`).
+    #[arg(long, default_value = "false", env = "NIX_NINJA_ALLOW_HOST_COMMANDS")]
+    pub allow_host_commands: bool,
+
     #[arg(long, default_value = "false", env = "NIX_NINJA_DRV", hide = true)]
     pub is_output_derivation: bool,
 
@@ -151,6 +157,7 @@ fn build(cli: &Cli, build_dir: &Path, rpc_client: &Arc<BuilderRpcClient>) -> Res
         build_dir: build_dir.to_path_buf(),
         store_dir: cli.store_dir.clone(),
         is_output_derivation: cli.is_output_derivation,
+        allow_host_commands: cli.allow_host_commands,
     };
 
     build::build(
