@@ -16,6 +16,7 @@ pub struct BuildConfig {
     pub build_dir: PathBuf,
     pub store_dir: StoreDir,
     pub is_output_derivation: bool,
+    pub allow_host_commands: bool,
 }
 
 /// The Nix system string for the platform nix-ninja itself was compiled for,
@@ -50,6 +51,7 @@ pub fn build(
             build_dir: config.build_dir,
             store_dir: config.store_dir,
             is_output_derivation: config.is_output_derivation,
+            allow_host_commands: config.allow_host_commands,
         },
     )?;
     runner.read_build_dir(&mut loader.graph.files)?;
