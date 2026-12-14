@@ -1143,7 +1143,7 @@ fn command_words(cmdline: &str) -> Result<Vec<String>> {
 fn store_path_regex(store_dir: &StoreDir) -> Result<Regex> {
     let pattern = format!(
         r"{}\/[0-9a-df-np-sv-z]{{32}}-[0-9a-zA-Z\+\-\._\?=]+",
-        regex::escape(&store_dir.to_string())
+        regex::escape(store_dir.as_ref())
     );
     Ok(Regex::new(&pattern)?)
 }
