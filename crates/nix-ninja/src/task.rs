@@ -486,17 +486,20 @@ impl Runner {
         // sandbox, where inputs are symlinked at their build-dir-relative
         // locations, so rewrite in-tree absolute paths to relative ones
         // (mirroring `relative_from` in `new_opaque_file`).
-        let cmdline = build.cmdline.as_ref().map(|cmdline| {
-            let mut cmdline = cmdline.clone();
-            let build_dir = &self.config.build_dir;
-            if let Some(dir) = build_dir.to_str() {
-                cmdline = cmdline.replace(&format!("{dir}/"), "");
-            }
-            if let Some(dir) = build_dir.parent().and_then(|p| p.to_str()) {
-                cmdline = cmdline.replace(&format!("{dir}/"), "../");
-            }
-            cmdline
-        });
+        let cmdline = build
+            .cmdline
+            .as_ref()
+            .map(|cmdline| relativize_build_paths(cmdline, &self.config.build_dir));
+
+        // Descriptions can also contain absolute paths (e.g. CMake custom
+        // command comments). The description is part of the derivation, so
+        // rewrite them as well. Otherwise, the derivation would change with
+        // the build directory, which is unique per build on some platforms
+        // (e.g. Darwin).
+        let desc = build
+            .desc
+            .as_ref()
+            .map(|desc| relativize_build_paths(desc, &self.config.build_dir));
 
         // TODO: Can we avoid this? Technically the build rule isn't complete.
         //
@@ -566,7 +569,7 @@ impl Runner {
             build_deps: build.dependencies.clone(),
             store_dir: self.config.store_dir.clone(),
             cmdline,
-            desc: build.desc.clone(),
+            desc,
             deps: build.deps.clone(),
             files: build_files,
             inputs,
@@ -1091,6 +1094,19 @@ fn is_header_like(path: &Path) -> bool {
         .is_some_and(|e| HEADER_EXTENSIONS.contains(&e))
 }
 
+/// Rewrites absolute paths in the build directory and its parent (the source
+/// directory) to paths relative to the build directory.
+fn relativize_build_paths(s: &str, build_dir: &Path) -> String {
+    let mut s = s.to_string();
+    if let Some(dir) = build_dir.to_str() {
+        s = s.replace(&format!("{dir}/"), "");
+    }
+    if let Some(dir) = build_dir.parent().and_then(|p| p.to_str()) {
+        s = s.replace(&format!("{dir}/"), "../");
+    }
+    s
+}
+
 /// Returns the path of an output relative to the build directory.
 ///
 /// CMake also lists the byproducts of custom commands by absolute path (e.g.
@@ -1325,6 +1341,23 @@ mod tests {
                 "/nix/store/0c0dpqbqhn4wpp0a1cyl9iw7wl0m5c5x-nix-2.36.0-dev",
                 "/nix/store/0c0dpqbqhn4wpp0a1cyl9iw7wl0m5c5x-nix-2.36.0-dev=",
             ]
+        );
+    }
+
+    #[test]
+    fn relativize_build_paths_rewrites_build_and_source_dir() {
+        let build_dir = Path::new("/nix/var/nix/builds/nix-1-2/source/build");
+        assert_eq!(
+            relativize_build_paths(
+                "Compiling Metal shader /nix/var/nix/builds/nix-1-2/source/relu_metal/relu.metal \
+                 to /nix/var/nix/builds/nix-1-2/source/build/relu.air",
+                build_dir
+            ),
+            "Compiling Metal shader ../relu_metal/relu.metal to relu.air"
+        );
+        assert_eq!(
+            relativize_build_paths("Building CXX object foo.o", build_dir),
+            "Building CXX object foo.o"
         );
     }
 
