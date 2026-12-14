@@ -16,9 +16,11 @@ pub struct Cli {
     #[arg(long = "store-dir", env = "NIX_STORE", default_value = "/nix/store")]
     pub store_dir: StoreDir,
 
-    /// Directory prefix to recreate sources via symlinks.
-    #[arg(long = "build-dir", default_value = "/build/source/build")]
-    pub build_dir: PathBuf,
+    /// Directory prefix to recreate sources via symlinks [default:
+    /// $NIX_BUILD_TOP/source/build, or /build/source/build when
+    /// NIX_BUILD_TOP is not set]
+    #[arg(long = "build-dir")]
+    pub build_dir: Option<PathBuf>,
 
     /// Optional build target description.
     #[arg(long)]
@@ -39,8 +41,9 @@ pub struct Cli {
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
-    fs::create_dir_all(&cli.build_dir)?;
-    std::env::set_current_dir(&cli.build_dir)?;
+    let build_dir = cli.build_dir.clone().unwrap_or_else(default_build_dir);
+    fs::create_dir_all(&build_dir)?;
+    std::env::set_current_dir(&build_dir)?;
 
     let mut inputs = Vec::new();
     for encoded in cli.inputs.split_whitespace() {
@@ -60,10 +63,10 @@ fn main() -> Result<()> {
     // symlinked while preserving the original directory hierarchy of the
     // sources. This ensures relative includes and other path-dependent
     // references remain valid.
-    create_symlinks(&cli.build_dir, &cli.store_dir, inputs, false)?;
+    create_symlinks(&build_dir, &cli.store_dir, inputs, false)?;
     println!(
         "nix-ninja-task: Setup source directory in {}",
-        cli.build_dir.display()
+        build_dir.display()
     );
 
     // Outputs are written to the same directory structure as the build
@@ -140,6 +143,16 @@ fn main() -> Result<()> {
     copy_outputs_to_placeholders(&cli.store_dir, &outputs)?;
 
     Ok(())
+}
+
+/// The directory in which the task recreates the build directory.
+///
+/// Use `NIX_BUILD_TOP` when set, otherwise default to `/build/source/build`.
+fn default_build_dir() -> PathBuf {
+    env::var_os("NIX_BUILD_TOP")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/build"))
+        .join("source/build")
 }
 
 fn copy_outputs_to_placeholders(store_dir: &StoreDir, outputs: &[DerivedFile]) -> Result<()> {
