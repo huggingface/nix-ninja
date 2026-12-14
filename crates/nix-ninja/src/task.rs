@@ -131,12 +131,7 @@ impl Runner {
         rpc_client: Arc<BuilderRpcClient>,
         config: RunnerConfig,
     ) -> Result<Self> {
-        let store_dir_str = config.store_dir.to_string();
-        let pattern = format!(
-            r"{}\/[a-z0-9]{{32}}-[0-9a-zA-Z\+\-\._\?=]+",
-            regex::escape(&store_dir_str)
-        );
-        let store_regex = Regex::new(&pattern)?;
+        let store_regex = store_path_regex(&config.store_dir)?;
 
         // Besides the variables of the compiler and linker wrappers (and the
         // task prelude), tasks get the variables that are listed in
@@ -1142,6 +1137,17 @@ fn command_words(cmdline: &str) -> Result<Vec<String>> {
     Ok(commands)
 }
 
+/// Returns a regex that matches store paths in `store_dir`.
+///
+/// The hash part only matches characters of Nix's base-32 alphabet.
+fn store_path_regex(store_dir: &StoreDir) -> Result<Regex> {
+    let pattern = format!(
+        r"{}\/[0-9a-df-np-sv-z]{{32}}-[0-9a-zA-Z\+\-\._\?=]+",
+        regex::escape(&store_dir.to_string())
+    );
+    Ok(Regex::new(&pattern)?)
+}
+
 fn extract_store_paths(
     store_dir: &StoreDir,
     store_regex: &Regex,
@@ -1274,6 +1280,28 @@ fn generate_frandom_seed(cmdline: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn store_path_regex_skips_scrubbed_macro_prefix_map() {
+        let store_dir: StoreDir = "/nix/store".parse().unwrap();
+        let regex = store_path_regex(&store_dir).unwrap();
+        let flags = "-isystem /nix/store/0c0dpqbqhn4wpp0a1cyl9iw7wl0m5c5x-nix-2.36.0-dev/include \
+             -fmacro-prefix-map=/nix/store/0c0dpqbqhn4wpp0a1cyl9iw7wl0m5c5x-nix-2.36.0-dev=\
+             /nix/store/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee-nix-2.36.0-dev";
+        let matches: Vec<&str> = regex.find_iter(flags).map(|m| m.as_str()).collect();
+        // TODO: The name part may contain `=`, so the left side of the prefix
+        // map is matched including the `=`. This path does not exist, so
+        // `extract_store_paths` skips it. Ideally, we would fix this, but I
+        // don't see a straightforward way to do it without not accidentally
+        // excluding names with `=`.
+        assert_eq!(
+            matches,
+            vec![
+                "/nix/store/0c0dpqbqhn4wpp0a1cyl9iw7wl0m5c5x-nix-2.36.0-dev",
+                "/nix/store/0c0dpqbqhn4wpp0a1cyl9iw7wl0m5c5x-nix-2.36.0-dev=",
+            ]
+        );
+    }
 
     #[test]
     fn command_words_skips_shell_noops_and_cd() {
