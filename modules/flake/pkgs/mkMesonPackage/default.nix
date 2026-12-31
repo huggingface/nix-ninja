@@ -1,7 +1,6 @@
 { lib
 , coreutils
 , meson
-, nix
 , nix-ninja
 , nix-ninja-task
 , patchelf
@@ -32,7 +31,6 @@ let
     nativeBuildInputs = [
       coreutils
       meson
-      nix
       nix-ninja
       nix-ninja-task
       patchelf
@@ -43,8 +41,6 @@ let
     preConfigure = ''
       export NIX_NINJA_DRV="true"
       export NINJA="${nix-ninja}/bin/nix-ninja"
-      export NIX_CONFIG="extra-experimental-features = nix-command ca-derivations dynamic-derivations"
-    '';
 
     buildPhase = ''
       runHook preBuild

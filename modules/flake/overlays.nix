@@ -93,7 +93,6 @@
 
       mkMesonPackage = self.callPackage ./pkgs/mkMesonPackage {
         inherit (self) nix-ninja nix-ninja-task;
-        nix = self.nixVersions.nix_2_36;
       };
 
       # meson --internal symbolextractor depends on readelf.
