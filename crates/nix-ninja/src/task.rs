@@ -31,7 +31,6 @@ use which::which;
 pub struct Tools {
     pub cc: StorePath,
     pub coreutils: StorePath,
-    pub nix: StorePath,
     pub nix_ninja: StorePath,
     pub nix_ninja_task: StorePath,
     pub patchelf: StorePath,
@@ -42,7 +41,6 @@ impl Tools {
         Ok(Tools {
             cc: which_store_path(store_dir, "cc")?,
             coreutils: which_store_path(store_dir, "coreutils")?,
-            nix: which_store_path(store_dir, "nix")?,
             nix_ninja: which_store_path(store_dir, "nix-ninja")?,
             nix_ninja_task: which_store_path(store_dir, "nix-ninja-task")?,
             patchelf: which_store_path(store_dir, "patchelf")?,
@@ -861,8 +859,6 @@ fn build_dynamic_task_derivation(
     );
     drv.inputs
         .insert(SingleDerivedPath::Opaque(tools.nix_ninja.clone()));
-    drv.inputs
-        .insert(SingleDerivedPath::Opaque(tools.nix.clone()));
 
     // Add built inputs as dependencies so the dynamic task has access to them for scanning
     for built_input in &built_inputs {
@@ -909,16 +905,6 @@ fn build_dynamic_task_derivation(
     let src_store_path: StorePath = store_dir.parse(&src)?;
     drv.inputs
         .insert(SingleDerivedPath::Opaque(src_store_path.clone()));
-
-    // Set up PATH to include nix binary
-    let path = format!("{}/bin", store_dir.display(&tools.nix));
-    drv.env.insert(b"PATH"[..].into(), path.into_bytes().into());
-
-    // Requires extra experimental features to add our derivations.
-    drv.env.insert(
-        b"NIX_CONFIG"[..].into(),
-        b"extra-experimental-features = nix-command ca-derivations dynamic-derivations"[..].into(),
-    );
 
     // Require builder-rpc-v0 so the dynamic-task drv runs in a sandbox
     // where the daemon socket is bind-mounted in restricted mode (see
