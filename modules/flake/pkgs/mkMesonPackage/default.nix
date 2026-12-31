@@ -41,6 +41,7 @@ let
     preConfigure = ''
       export NIX_NINJA_DRV="true"
       export NINJA="${nix-ninja}/bin/nix-ninja"
+    '';
 
     buildPhase = ''
       runHook preBuild
